@@ -1,0 +1,8 @@
+/inputs/
+/data_v2/
+/note_embeddings/
+/regenerated_timeseries/
+/patient_map.csv
+/outputs/
+__pycache__/
+*.pyc
