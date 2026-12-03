@@ -1,4 +1,3 @@
-"""Merge the prepared four-hour vitals and labs for training."""
 from os.path import join
 
 import pandas as pd

@@ -1,10 +1,3 @@
-"""
-Collect the paired-bootstrap results of the 48 LLM comparisons and apply Holm adjustment.
-Holm families: onset (cos/hos) x comparison (LLM alone vs DeepAMR, DeepAMR+LLM vs DeepAMR) x metric (AUROC/AUPRC),
-12 comparisons per family. XGBoost vs DeepAMR is a single comparison and is not included.
-Usage (from the repository root): python analysis/holm_adjust.py 1000    (or 100)
-Output: outputs/results/holm_n1000.csv (or holm_n100.csv)
-"""
 import os, sys, glob, numpy as np, pandas as pd
 
 def holm(p):
@@ -14,8 +7,8 @@ def holm(p):
     return adj
 
 n_boot = sys.argv[1] if len(sys.argv) > 1 else "100"
-root = "outputs"
-src = f"{root}/results/bootstrap" if n_boot == "100" else f"{root}/results/bootstrap_n{n_boot}"
+root = "results"
+src = f"{root}/statistics/bootstrap" if n_boot == "100" else f"{root}/statistics/bootstrap_n{n_boot}"
 rows = []
 for f in sorted(glob.glob(f"{src}/*/bootstrap_summary.csv")):
     n = os.path.basename(os.path.dirname(f))
@@ -38,6 +31,6 @@ if not df["family_n"].eq(12).all() or not df["p"].between(0, 1).all():
     raise ValueError("Expected 12 valid p-values in each Holm family")
 df["p_holm"] = df.groupby(["onset","kind","metric"])["p"].transform(lambda s: holm(s.values))
 df = df.sort_values(["onset","kind","metric","note","llm"])
-df.to_csv(f"{root}/results/holm_n{n_boot}.csv", index=False)
+df.to_csv(f"{root}/statistics/holm_n{n_boot}.csv", index=False)
 pd.set_option("display.width", 200)
 print(df.round(4).to_string(index=False))

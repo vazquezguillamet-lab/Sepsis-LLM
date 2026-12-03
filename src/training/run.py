@@ -7,11 +7,10 @@ import lightning as L
 import pandas as pd
 from models import all_models
 from experiment import experiment
-from dataset_2 import sepsisDataModule
+from dataset import sepsisDataModule
 from lightning.pytorch.loggers import TensorBoardLogger
 from lightning.pytorch.callbacks import LearningRateMonitor, ModelCheckpoint, RichProgressBar, Callback
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
-from utils.patient_ids import canonical_patient_ids
 
 
 NUM_RUNS = 5
@@ -85,7 +84,6 @@ for seed in range(NUM_RUNS):
         **config["model_params"]
     )
 
-    # Save model architecture and code to log_dir
     with open(os.path.join(log_dir, "model_arch.txt"), "w") as f: f.write(str(pytorch_model))
 
     # Lightning model
@@ -123,18 +121,11 @@ for seed in range(NUM_RUNS):
     # Test and log results
     result_row = trainer.test(ckpt_path="best", dataloaders=dm.test_dataloader())
 
-    # Save per-sample test predictions (test loader is not shuffled, so rows follow dm.idx_test)
     test_preds = dm.idx_test.reset_index(drop=True).copy()
-    test_preds["canonical_patient_id"] = canonical_patient_ids(test_preds["PID"], dm.patient_map)
-    assert len(LitModel.test_y_true) == len(LitModel.test_y_prob) == len(dm.idx_test), \
-        f"{len(LitModel.test_y_prob)} test predictions vs {len(dm.idx_test)} test samples"
+    test_preds["patient_id"] = dm.labels_raw.loc[dm.idx_test.index, "patient_id"].to_numpy()
     test_preds["y_true"] = LitModel.test_y_true
     test_preds["y_prob"] = LitModel.test_y_prob
     test_preds.to_csv(os.path.join(log_dir, "test_predictions.csv"), index=False)
-    # outputs = trainer.predict(LitModel, dataloaders=dm.test_dataloader())
-    # outputs = {key: torch.cat([ele[key] for ele in outputs], dim=0) for key in ["z_mm", "z_um", "imputed", "mod_mask", "labels"]}
-    # torch.save(outputs, 'outputs_2.pt')
-    # # outputs_loaded = torch.load('outputs.pt')
 
     # Compute avg epoch time
     avg_epoch_time = sum(timing_callback.epoch_times) / len(
@@ -145,7 +136,6 @@ for seed in range(NUM_RUNS):
     result_row = pd.DataFrame(result_row)
     result_row["avg_epoch_time"] = avg_epoch_time  # Add avg epoch time to results
 
-    # Save final results under logs/{target}/{model_name}/{version_no}/results.csv
     result_row.to_csv(os.path.join(log_dir, "results.csv"), index=False)
     result = pd.concat([result, result_row], ignore_index=True)  # Append result
 

@@ -19,11 +19,6 @@ class experiment(L.LightningModule):
         self.params = params
         self.all_params = all_params
         self.curr_device = None
-        self.hold_graph = False
-        try:
-            self.hold_graph = self.params['retain_first_backpass']
-        except:
-            pass
 
         self.eval_step_y_true = []
         self.eval_step_y_prob = []
@@ -61,26 +56,13 @@ class experiment(L.LightningModule):
         self.log('RR_auroc', AUROCs[2], prog_bar=True)
         self.log('RR_auprc', AUPRCs[2], prog_bar=True)
 
-    # def _eval_auc(self, y_true, y_prob):
-    #     fpr, tpr, _ = metrics.roc_curve(y_true, y_prob)
-    #     prec, rec, _ = metrics.precision_recall_curve(y_true, y_prob)
-    #     auroc = metrics.auc(fpr, tpr)
-    #     auprc = metrics.auc(rec, prec)
-    #     return auroc, auprc
-
     def _eval_auc(self, y_true, y_prob):
         """ Compute AUROC and AUPRC, ensuring no NaN values exist """
 
-        # ✅ Debugging: Print statistics
-        print(f"[DEBUG] y_prob NaN count: {np.isnan(y_prob).sum()} / {len(y_prob)}")
-        print(f"[DEBUG] y_prob min: {np.min(y_prob)}, max: {np.max(y_prob)}, mean: {np.mean(y_prob)}")
-
-        # ✅ Fix 1: Remove NaN values
         valid_idx = ~np.isnan(y_prob)
         y_true = y_true[valid_idx]
         y_prob = y_prob[valid_idx]
 
-        # ✅ Fix 2: Clip probabilities to [0, 1] (if model outputs extreme values)
         y_prob = np.clip(y_prob, 0, 1)
 
         # Compute AUROC/AUPRC safely
@@ -146,7 +128,6 @@ class experiment(L.LightningModule):
                 y_prob = 1 - y_prob[:, 0]
                 y_true = (y_true > 0).astype(int).reshape((-1,))
 
-            # Keep per-sample test predictions before the buffers are cleared
             if prefix == 'test' and j == 0:
                 self.test_y_true = np.asarray(y_true).reshape(-1)
                 self.test_y_prob = np.asarray(y_prob).reshape(-1)
@@ -175,79 +156,9 @@ class experiment(L.LightningModule):
     def on_test_epoch_end(self) -> None:
         self._shared_on_eval_epoch_end(prefix='test')
 
-    def predict_step(self, batch, batch_idx) -> dict:
-        labels = batch["label"]
-        y_prob = self.model.predict_proba(batch, current_epoch=self.current_epoch)
-        if isinstance(y_prob, List):
-            y_prob = torch.stack(y_prob, dim=1)  # [B, M, 1]
-
-        features = self.model.encoder_forward(batch, current_epoch=self.current_epoch)
-        features = [feat / feat.norm(dim=-1, keepdim=True) for feat in features]
-        features = torch.stack(features, dim=1)  # [B, M, D]
-
-        try:
-            evid_mm, evid_um, _, _, uncertainties = self.forward(batch, current_epoch=self.current_epoch)
-            E = torch.stack([evid_mm] + evid_um, dim=2)
-            U = torch.stack([uncertainties[v] for v in range(4)], dim=1)  # [B, M, D]
-            return {
-                'features': features,
-                'probs': y_prob,
-                'labels': labels,
-                'evidence': E,
-                'uncertainty': U,
-            }
-        except:
-            return {
-                'features': features,
-                'probs': y_prob,
-                'labels': labels
-            }
-
-    # def predict_step(self, batch, batch_idx) -> dict:
-    #     z_mm, z_um, imputed, mod_mask, labels = self.model.generate_embeddings(batch, current_epoch=self.current_epoch)
-    #     z_um = torch.stack(z_um, dim=1)  # [B, M, D]
-    #     imputed = torch.stack(imputed, dim=1)  # [B, M, D]
-    #
-    #     return {
-    #         "z_mm": z_mm,
-    #         "z_um": z_um,
-    #         "imputed": imputed,
-    #         "mod_mask": mod_mask,
-    #         "labels": labels,
-    #     }
-
-
     def configure_optimizers(self):
-        optims = []
-        scheds = []
-
         optimizer = optim.Adam(filter(lambda p: p.requires_grad, self.model.parameters()),
                                lr=self.params['LR'],
                                weight_decay=self.params['weight_decay'])
-        optims.append(optimizer)
-        # Check if more than 1 optimizer is required (Used for adversarial training)
-        try:
-            if self.params['LR_2'] is not None:
-                optimizer2 = optim.Adam(getattr(self.model, self.params['submodel']).parameters(),
-                                        lr=self.params['LR_2'])
-                optims.append(optimizer2)
-        except:
-            pass
-
-        try:
-            if self.params['scheduler_gamma'] is not None:
-                scheduler = optim.lr_scheduler.ExponentialLR(optims[0],
-                                                             gamma=self.params['scheduler_gamma'])
-                scheds.append(scheduler)
-
-                # Check if another scheduler is required for the second optimizer
-                try:
-                    if self.params['scheduler_gamma_2'] is not None:
-                        scheduler2 = optim.lr_scheduler.ExponentialLR(optims[1],
-                                                                      gamma=self.params['scheduler_gamma_2'])
-                        scheds.append(scheduler2)
-                except:
-                    pass
-                return optims, scheds
-        except:
-            return optims
+        scheduler = optim.lr_scheduler.ExponentialLR(optimizer, gamma=self.params['scheduler_gamma'])
+        return [optimizer], [scheduler]

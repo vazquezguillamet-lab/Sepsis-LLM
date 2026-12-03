@@ -22,14 +22,13 @@ data_params:
   note_type: "hpi"
   infection_type: "community"
   all_patients: False
-  use_precomputed: True  # use precomputed text embeddings to save GPU memory
+  use_precomputed: True
   missing_rate: 0.0
 
 exp_params:
   LR: 0.0001
   weight_decay: 0.0
   scheduler_gamma: 0.95
-  manual_seed: 4
   patience: 2
 
 trainer_params:
@@ -37,5 +36,5 @@ trainer_params:
   accelerator: "auto"
 
 logging_params:
-  save_dir: "outputs/logs_llm_cos_hpi_biogpt/"
+  save_dir: "results/logs_llm_cos_hpi_biogpt/"
   name: 'AggMM'

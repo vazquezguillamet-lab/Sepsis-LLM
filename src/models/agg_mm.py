@@ -1,6 +1,6 @@
 import torch
 from utils.types_ import *
-from ._modules import MLP, focalLoss
+from ._modules import MLP
 from ._base_mm import BaseMM
 from torch import nn
 

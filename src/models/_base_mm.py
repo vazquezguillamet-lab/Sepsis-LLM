@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 from ._modules import comorbidityTransformer, FFNEncoder
 from ._grud import BackboneGRUD
-from ._text_encoder import TextEncoder
 from paths import processed_data_path
 from ._modules import focalLoss
 
@@ -69,14 +68,7 @@ class BaseMM(nn.Module):
             )
 
         if self.modalities[3]:  # Text Data
-            if not self.use_precomputed:
-                out_size = 1024 if self.llm_type == "microsoft/biogpt" else 768
-                self.encoder_N = nn.Sequential(
-                    TextEncoder(llm_type=self.llm_type, device=self.compute_device),
-                    nn.Linear(out_size, self.embed_size),
-                )
-            else:
-                self.encoder_N = nn.Linear(kwargs["embedding_size"], self.embed_size)
+            self.encoder_N = nn.Linear(kwargs["embedding_size"], self.embed_size)
 
         # Fusion layer based on active modalities
         self.fc_mm = nn.Linear(self.embed_size * sum(self.modalities), self.embed_size)

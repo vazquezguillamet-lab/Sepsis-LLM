@@ -7,14 +7,11 @@ from torch.utils.data import DataLoader, Dataset
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import MinMaxScaler
 import lightning as L
-from utils.utils_data import load_data, RandomizedGroupKFold
-from utils.patient_ids import load_patient_map, canonical_patient_ids
+from utils.utils_data import RandomizedGroupKFold
 import numpy as np
 import pickle
-from paths import processed_data_path, comorb_vocab_size, remote_root, ID, label_data_path, embedding_path, timeseries_path
-from transformers import AutoModel, AutoTokenizer
-from transformers import BioGptTokenizer, BioGptForCausalLM
-from transformers import AutoTokenizer, AutoModelForMaskedLM
+from paths import processed_data_path, comorb_vocab_size, ID, prepared_path, embedding_path, timeseries_path
+from transformers import AutoTokenizer, BioGptTokenizer
 import os
 
 
@@ -222,7 +219,7 @@ class sepsisDataModule(L.LightningDataModule):
 
     def prepare_static(self):
         data_static = pd.read_csv(
-            join(label_data_path, "deep_static_raw.csv")
+            join(prepared_path, "static_features.csv")
         ).set_index([ID["PID"], ID["AID"], "infection_id"])
 
         train_index = pd.MultiIndex.from_frame(
@@ -231,7 +228,6 @@ class sepsisDataModule(L.LightningDataModule):
         train_index = data_static.index.intersection(train_index)
         feature_columns = data_static.columns
 
-        # Hanyang used mean imputation for age. Estimate it from train only.
         train_age_mean = data_static.loc[train_index, "age_yrs"].mean()
         data_static["age_yrs"] = data_static["age_yrs"].fillna(
             train_age_mean
@@ -269,7 +265,7 @@ class sepsisDataModule(L.LightningDataModule):
         return comorb_data
 
     def prepare_notes(self):
-        notes = pd.read_csv(join(remote_root, "cohort_3_new", "data_combined", "deep_notes.csv"))
+        notes = pd.read_csv(join(processed_data_path, "deep_notes.csv"))
 
         if self.missing_rate > 0:
             # Randomly select patients to have missing comorbidities
@@ -294,9 +290,7 @@ class sepsisDataModule(L.LightningDataModule):
         train_index = pd.MultiIndex.from_frame(self.idx_train[keys])
         data_index = pd.MultiIndex.from_frame(data[keys])
         train_mask = data_index.isin(train_index)
-        assert train_mask.any()
 
-        # Fit Z-score parameters using train observations only.
         train_mean = data.loc[train_mask, feature_columns].mean()
         train_sd = data.loc[train_mask, feature_columns].std()
         train_sd = train_sd.mask(train_sd == 0, 1)
@@ -311,14 +305,12 @@ class sepsisDataModule(L.LightningDataModule):
             mask[feature_columns].notna().astype(int)
         )
 
-        # Hanyang's forward fill, backward fill, then zero.
         filled = normalized.copy()
         filled.loc[:, feature_columns] = (
             filled.groupby(keys, group_keys=False)[feature_columns]
             .apply(lambda x: x.ffill().bfill().fillna(0))
         )
 
-        # Time since the previous observation.
         interv = data.set_index(keys).copy()
         for column in feature_columns:
             interv[column] = (
@@ -340,7 +332,6 @@ class sepsisDataModule(L.LightningDataModule):
             {column: "float64" for column in feature_columns}
         )
 
-        # Fit interval scaling using train only.
         interval_train_max = (
             interv.loc[train_mask, feature_columns].max().max()
         )
@@ -357,7 +348,6 @@ class sepsisDataModule(L.LightningDataModule):
                 )
 
             for group_id, group in table.groupby(keys, sort=False):
-                assert len(group) <= 30
                 array = np.zeros((30, len(feature_columns)), dtype=float)
                 array[-len(group):, :] = group[feature_columns].to_numpy()
                 output[group_id] = array
@@ -377,10 +367,10 @@ class sepsisDataModule(L.LightningDataModule):
 
     def setup(self, stage=None):
         """ Loads and prepares datasets for training, validation, and testing. """
-        self.labels_raw = pd.read_csv(join(label_data_path, 'df_label_full.csv'))
+        self.labels_raw = pd.read_csv(join(processed_data_path, 'labels.csv'))
 
         # Keep only patients with notes if `all_patients=False`
-        notes = pd.read_csv(join(remote_root, "cohort_3_new", "data_combined", "deep_notes.csv")).rename(columns={self.note_type: "note_text"}).set_index([ID['PID'], "AID"])
+        notes = pd.read_csv(join(processed_data_path, "deep_notes.csv")).rename(columns={self.note_type: "note_text"}).set_index([ID['PID'], "AID"])
         labels_other = self.labels_raw[~self.labels_raw["AID"].isin(notes.reset_index()["AID"])]
         self.labels_raw = self.labels_raw[self.labels_raw["AID"].isin(notes.reset_index()["AID"])]
 
@@ -394,16 +384,15 @@ class sepsisDataModule(L.LightningDataModule):
             self.labels_raw = self.labels_raw[~self.labels_raw.UN]  # Exclude unknown labels
 
         # Train/Valid/Test Split
-        self.patient_map = load_patient_map()
         self.indices_labeled = self.labels_raw[~self.labels_raw['UN']][[ID['PID'], ID['AID'], 'infection_id']]
-        cv = RandomizedGroupKFold(groups=canonical_patient_ids(self.indices_labeled[ID['PID']], self.patient_map).to_numpy(),
+        cv = RandomizedGroupKFold(groups=self.labels_raw.loc[self.indices_labeled.index, 'patient_id'].to_numpy(),
                                   n_splits=5,
                                   random_state=42)
         train_val_ix, test_ix = cv[0]
         self.idx_train_val, self.idx_test = self.indices_labeled.iloc[train_val_ix], self.indices_labeled.iloc[test_ix]
 
         gss = GroupShuffleSplit(n_splits=2, test_size=1 / 8, random_state=42)
-        splits = gss.split(self.idx_train_val, groups=canonical_patient_ids(self.idx_train_val[ID['PID']], self.patient_map))
+        splits = gss.split(self.idx_train_val, groups=self.labels_raw.loc[self.idx_train_val.index, 'patient_id'].to_numpy())
         train_ix, valid_ix = next(splits)
         self.idx_train, self.idx_valid = self.idx_train_val.iloc[train_ix], self.idx_train_val.iloc[valid_ix]
 

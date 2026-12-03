@@ -3,8 +3,8 @@ set -euo pipefail
 shopt -s nullglob
 
 n_boot=${1:-100}
-root=outputs
-out=$root/results/bootstrap
+root=results
+out=$root/statistics/bootstrap
 if [[ $n_boot != 100 ]]; then
     out=${out}_n$n_boot
 fi
@@ -15,7 +15,7 @@ if (( ${#configs[@]} != 48 )); then
     exit 1
 fi
 
-models=(deepamr_cos_labs deepamr_hos_labs xgboost_cos xgboost_hos)
+models=(deepamr_cos deepamr_hos xgboost_cos xgboost_hos)
 for config in "${configs[@]}"; do
     name=${config##*/}
     models+=("${name%.yaml}")
@@ -35,14 +35,14 @@ for model in "${models[@]}"; do
     done
 done
 
-mkdir -p "$root/results"
+mkdir -p "$root/statistics"
 for model in "${models[@]:2}"; do
     onset=hos
     if [[ $model == *_cos* ]]; then
         onset=cos
     fi
-    python analysis/paired_bootstrap.py --n_boot "$n_boot" \
-        --deepamr "$root/logs_deepamr_${onset}_labs/AMR/AggMM"/version_*/test_predictions.csv \
+    python src/statistics/paired_bootstrap.py --n_boot "$n_boot" \
+        --deepamr "$root/logs_deepamr_${onset}/AMR/AggMM"/version_*/test_predictions.csv \
         --llm "$root/logs_$model/AMR/AggMM"/version_*/test_predictions.csv \
         --out "$out/$model" > "${out}_$model.log" 2>&1
     echo "done $model"

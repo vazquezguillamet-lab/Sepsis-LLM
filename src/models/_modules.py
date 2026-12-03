@@ -3,8 +3,6 @@ from torch import nn
 from torch.nn import functional as F
 import math
 from torch.nn import TransformerEncoder, TransformerEncoderLayer
-from typing import Tuple
-import torch.nn.utils.rnn as rnn_utils
 from utils.types_ import *
 from paths import comorb_vocab_size
 
@@ -92,7 +90,6 @@ class comorbidityTransformer(nn.Module):
         src_key_padding_mask = (inputs == self.pad_idx).to(self.device)  # Shape: (batch_size, sequence_length)
         embeds = self.forward_to_embeds(inputs)  # Shape: (sequence_length, batch_size, embed_size)
 
-        # Fix: Ensure at least one unmasked token per sample
         fully_masked_samples = src_key_padding_mask.all(dim=1)  # Shape: (batch_size,)
         if fully_masked_samples.any():  # If any samples are completely masked
             inputs[fully_masked_samples, 0] = comorb_vocab_size + 1 # Assign a valid token (not padding)
@@ -102,83 +99,6 @@ class comorbidityTransformer(nn.Module):
         encoded_inputs = self.encoder(embeds, src_key_padding_mask=src_key_padding_mask)  # S x N x E
         outputs = encoded_inputs.permute(1, 0, 2)  # N x S x E
         pooled_outputs = outputs.mean(dim=1)  # N x E
-
-        return pooled_outputs
-
-    def forward_to_embeds(self, inputs):
-        inputs = inputs.to(torch.int64)
-        embeds = self.embedder(inputs) * math.sqrt(self.embed_size)  # N x S x E
-        embeds = self.dropout(embeds)
-        embeds = embeds.permute(1, 0, 2)  # S x N x E
-        embeds = embeds.to(self.device)
-
-        return embeds
-
-
-class selfAttentionFusion(nn.Module):
-    def __init__(self, embed_size, num_modalities, num_layers, num_heads,
-                 output_size, dropout_rate, device):
-        super(selfAttentionFusion, self).__init__()
-        if embed_size % num_heads != 0:
-            raise ValueError(f"Embedding size {embed_size} must be divisible by number of heads {num_heads}")
-
-        self.device = device
-        self.output_size = output_size
-        self.num_modalities = num_modalities
-        self.embed_size = embed_size
-
-        # Transformer Encoder for cross-modal interactions
-        self.encoder = TransformerEncoder(
-            TransformerEncoderLayer(d_model=embed_size, nhead=num_heads, dropout=dropout_rate, batch_first=True),
-            num_layers
-        )
-        self.dropout = nn.Dropout(dropout_rate)
-
-        # Output projection layer
-        self.output_layer = nn.Linear(embed_size, output_size)
-
-    def forward(self, inputs, modality_mask):
-        inputs = inputs.to(self.device)
-        src_key_padding_mask = ~modality_mask  # Shape: (batch_size, num_modalities)
-        encoded_inputs = self.encoder(inputs, src_key_padding_mask=src_key_padding_mask)  # (batch_size, num_modalities, embed_size)
-        fused_representation = encoded_inputs.mean(dim=1)  # (batch_size, embed_size)
-
-        return self.dropout(self.output_layer(fused_representation))
-
-
-class procedureTransformer(nn.Module):
-    def __init__(self, embed_weights, embed_size, maxlen, use_pretrain, freeze_embed, num_layers, num_heads,
-                 output_size, dropout_rate, device, pad_idx=0):
-        super(procedureTransformer, self).__init__()
-        if embed_size % num_heads != 0:
-            raise ValueError(f"Embedding size {embed_size} needs to be divisible by number of heads {num_heads}")
-        self.embed_size = embed_size
-        self.maxlen = maxlen
-        self.device = device
-        self.pad_idx = pad_idx
-        self.output_size = output_size
-
-        if use_pretrain:
-            self.embedder = nn.Embedding.from_pretrained(
-                torch.FloatTensor(embed_weights),
-                freeze=freeze_embed)
-        else:
-            self.embedder = nn.Embedding(
-                num_embeddings=6488 + 2,
-                embedding_dim=embed_size,
-                padding_idx=0)
-
-        self.dropout = nn.Dropout(dropout_rate)
-        encoder_layers = TransformerEncoderLayer(d_model=embed_size, nhead=num_heads, dropout=dropout_rate)
-        self.encoder = TransformerEncoder(encoder_layers, num_layers)
-
-    def forward(self, inputs, targets=None):
-        src_key_padding_mask = (inputs == self.pad_idx).to(self.device)  # N x S
-        embeds = self.forward_to_embeds(inputs)
-
-        encoded_inputs = self.encoder(embeds, src_key_padding_mask=src_key_padding_mask)  # S x N x E
-        encoded_inputs = encoded_inputs.permute(1, 0, 2)  # N x S x E
-        pooled_outputs = torch.mean(encoded_inputs, dim=1)
 
         return pooled_outputs
 

@@ -1,19 +1,16 @@
-import torch
-from transformers import AutoModel, AutoTokenizer
-import pandas as pd
-import numpy as np
+import argparse
 import os
-from tqdm import tqdm
-from transformers import AutoModel, AutoTokenizer
-from transformers import BioGptTokenizer, BioGptForCausalLM
-from transformers import AutoTokenizer, AutoModelForMaskedLM
+
+import numpy as np
+import pandas as pd
+import torch
 from torch import nn
-from transformers import AutoModelForCausalLM, BitsAndBytesConfig
+from tqdm import tqdm
+from transformers import (AutoModel, AutoModelForCausalLM, AutoModelForMaskedLM, AutoTokenizer,
+                          BioGptForCausalLM, BioGptTokenizer, BitsAndBytesConfig)
 
+from paths import processed_data_path, embedding_path as out_dir
 
-from paths import processed_data_path as combined_data_path, embedding_path as out_dir
-
-# Define device\
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
 # Define tokenizer and model mapping
@@ -32,10 +29,16 @@ model_mapping = {
     "ruslanmv/Medical-Llama3-8B": AutoModelForCausalLM,
 }
 
-import sys; ARGS = sys.argv[1:]
-revision = {"revision": "82cb0a9d1d"} if ARGS[0] == "ruslanmv/Medical-Llama3-8B" else {}
+parser = argparse.ArgumentParser()
+parser.add_argument("llm_type", choices=list(tokenizer_mapping))
+parser.add_argument("note_type")
+parser.add_argument("max_length", type=int)
+parser.add_argument("batch_size", type=int)
+args = parser.parse_args()
+
+revision = {"revision": "82cb0a9d1d"} if args.llm_type == "ruslanmv/Medical-Llama3-8B" else {}
 out_dir.mkdir(exist_ok=True)
-tokenizers = {ARGS[0]: tokenizer_mapping[ARGS[0]].from_pretrained(ARGS[0], **revision)}
+tokenizers = {args.llm_type: tokenizer_mapping[args.llm_type].from_pretrained(args.llm_type, **revision)}
 
 # Adaptive Pooling Layer (only needed for Longformer/BioGPT)
 pool_layer = nn.AdaptiveAvgPool1d(1).to(device)
@@ -79,9 +82,8 @@ def extract_embeddings(llm_type, note_type, max_length, batch_size=32):
         param.requires_grad = False
 
     # Load dataset
-    df = pd.read_csv(os.path.join(combined_data_path, "deep_notes.csv"))
+    df = pd.read_csv(os.path.join(processed_data_path, "deep_notes.csv"))
     df[note_type] = df[note_type].fillna("No note")
-    if len(ARGS) > 4: df = df.head(int(ARGS[4])); save_path = save_path.replace('.npy', '_test.npy')
 
     # Store embeddings as a CPU tensor list
     all_embeddings = []
@@ -140,4 +142,4 @@ def extract_embeddings(llm_type, note_type, max_length, batch_size=32):
     torch.cuda.empty_cache()
 
 
-extract_embeddings(ARGS[0], ARGS[1], int(ARGS[2]), int(ARGS[3]))
+extract_embeddings(args.llm_type, args.note_type, args.max_length, args.batch_size)
