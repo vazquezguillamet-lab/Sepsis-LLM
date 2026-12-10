@@ -36,7 +36,14 @@ parser.add_argument("max_length", type=int)
 parser.add_argument("batch_size", type=int)
 args = parser.parse_args()
 
-revision = {"revision": "82cb0a9d1d"} if args.llm_type == "ruslanmv/Medical-Llama3-8B" else {}
+revisions = {
+    "microsoft/biogpt": "eb0d815e95434dc9e3b78f464e52b899bee7d923",
+    "yikuan8/Clinical-Longformer": "5e2ebe8f6e98d4751eaf71a8514e0edbe73989a2",
+    "emilyalsentzer/Bio_ClinicalBERT": "d5892b39a4adaed74b92212a44081509db72f87b",
+    "medicalai/ClinicalBERT": "f7c7f65227cb311f33a79c24858d875876d478ac",
+    "ruslanmv/Medical-Llama3-8B": "82cb0a9d1d30a9532253d21c2793f7163535357b",
+}
+revision = {"revision": revisions[args.llm_type]}
 out_dir.mkdir(exist_ok=True)
 tokenizers = {args.llm_type: tokenizer_mapping[args.llm_type].from_pretrained(args.llm_type, **revision)}
 
@@ -75,7 +82,7 @@ def extract_embeddings(llm_type, note_type, max_length, batch_size=32):
             output_hidden_states=True,
         )
     else:
-        model = model_mapping[llm_type].from_pretrained(llm_type, output_hidden_states=True).eval().to(device)
+        model = model_mapping[llm_type].from_pretrained(llm_type, **revision, output_hidden_states=True).eval().to(device)
 
     # Ensure parameters are frozen
     for param in model.base_model.parameters():
@@ -102,7 +109,9 @@ def extract_embeddings(llm_type, note_type, max_length, batch_size=32):
             output = model(**encoded_input)
 
             # Extract embeddings safely
-            if llm_type in ["emilyalsentzer/Bio_ClinicalBERT", "medicalai/ClinicalBERT"]:
+            if llm_type == "emilyalsentzer/Bio_ClinicalBERT" and note_type == "hpi":
+                embeddings = output.last_hidden_state.mean(dim=1).detach()
+            elif llm_type in ["emilyalsentzer/Bio_ClinicalBERT", "medicalai/ClinicalBERT"]:
                 embeddings = output.pooler_output.detach() if hasattr(output,
                                                                       "pooler_output") else output.last_hidden_state[:,
                                                                                             0, :].detach()
