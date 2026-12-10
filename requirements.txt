@@ -4,6 +4,7 @@ lightning==2.6.0
 matplotlib==3.9.4
 numpy==1.26.4
 pandas==2.3.3
+pillow==11.3.0
 PyYAML==6.0.3
 rich==15.0.0
 sacremoses==0.2.0

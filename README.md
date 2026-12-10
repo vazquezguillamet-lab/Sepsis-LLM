@@ -85,6 +85,7 @@ python src/tables/table1.py
 python src/figures/plot_figure2.py
 python src/figures/figure3_data.py
 Rscript src/figures/plot_figure3.R
+python src/figures/combine_figure3.py
 python src/figures/plot_figure4.py
 ```
 
