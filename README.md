@@ -72,25 +72,4 @@ for config in configs/*.yaml; do
 done
 python src/training/train_xgboost.py --model xgboost --infection community --n_repeat 5
 python src/training/train_xgboost.py --model xgboost --infection hospital --n_repeat 5
-
-# Statistics
-bash src/statistics/run_bootstrap.sh 100
-python src/statistics/holm_adjust.py 100
-python src/statistics/adult_subset.py
-
-# Table 1
-python src/tables/table1.py
-
-# Figures
-python src/figures/plot_figure2.py
-python src/figures/figure3_data.py
-Rscript src/figures/plot_figure3.R
-python src/figures/combine_figure3.py
-python src/figures/plot_figure4.py
 ```
-
-The embeddings use the pooler output for ClinicalBERT and for the Bio_ClinicalBERT assessment notes, and the mean of the last hidden layer over all token positions, including padding, for the Bio_ClinicalBERT HPI notes.
-
-`adult_subset.py` recalculates the test performance of the trained models in episodes from patients with a recorded age of 18 years or older, without retraining.
-
-GPU training can produce different results even when the random seeds are fixed. In one rerun with the released code, we retrained all 50 neural network configurations using the five seeds used in the paper (0–4). The largest absolute differences in the five-seed means were 0.0102 for AUROC and 0.0071 for AUPRC. Across individual seeds, the largest differences were 0.0375 and 0.0484, respectively.
